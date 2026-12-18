@@ -292,25 +292,25 @@ fn gen_scale(rng: &mut Rng) -> Vec<i32> {
     }
 }
 
-/// Compasso: nº de passos e onde começa cada grupo de acentuação.
+/// Compasso: majoritariamente 4/4 (16 passos), com alguns compassos "de verdade"
+/// (6/8, 3/4, 2/4, 3+3+2 e raramente 7/8) para variar sem perder o pulso.
 fn gen_meter(rng: &mut Rng) -> (usize, Vec<usize>) {
-    loop {
-        let (ng, sizes): (usize, Vec<usize>) = if rng.chance(0.6) {
-            let g = rng.int(3, 4) as usize;
-            let ng = rng.int(2, 4) as usize;
-            (ng, vec![g; ng])
-        } else {
-            let ng = rng.int(2, 4) as usize;
-            (ng, (0..ng).map(|_| if rng.chance(0.4) { 4 } else { rng.int(2, 4) as usize }).collect())
-        };
-        let total: usize = sizes.iter().sum();
-        if (6..=16).contains(&total) {
-            let mut g = vec![0];
-            for s in &sizes[..ng - 1] {
-                g.push(g.last().unwrap() + s);
-            }
-            return (total, g);
-        }
+    match rng.weighted(&[0.58, 0.07, 0.09, 0.09, 0.12, 0.05]) {
+        0 => (16, vec![0, 4, 8, 12]),
+        1 => (8, vec![0, 4]),
+        2 => (12, vec![0, 6]),
+        3 => (12, vec![0, 4, 8]),
+        4 => (16, vec![0, 6, 12]),
+        _ => (14, vec![0, 4, 8]),
+    }
+}
+
+/// Tempos principais do compasso (onde o pé bate).
+fn beats_of(steps: usize, groups: &[usize]) -> Vec<usize> {
+    if steps % 4 == 0 && !(steps == 12 && groups.len() == 2) {
+        (0..steps).step_by(4).collect()
+    } else {
+        groups.to_vec()
     }
 }
 
@@ -349,21 +349,29 @@ struct MelCfg {
 type Rhythm = Vec<(usize, usize, bool)>;
 
 fn gen_rhythm(rng: &mut Rng, c: &MelCfg, density: f64, cadence: bool) -> Rhythm {
-    let target = 1.0 + (1.0 - density) * 5.0;
+    let target = 1.0 + (1.0 - density) * 4.0;
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < c.s {
-        let maxd = (c.s - pos).min(8);
-        let ws: Vec<f64> = (1..=maxd)
-            .map(|d| {
+        // só durações musicais: semicolcheia, colcheia, pontuada, semínima, ...
+        let ds: Vec<usize> = [1usize, 2, 3, 4, 6, 8].into_iter().filter(|&d| d <= c.s - pos).collect();
+        let ws: Vec<f64> = ds
+            .iter()
+            .map(|&d| {
                 let mut w = (-((d as f64 - target) / (0.6 * target + 0.5)).powi(2)).exp();
-                if pos + d == c.s || c.groups.contains(&(pos + d)) {
-                    w *= 2.0;
+                if d >= 2 && pos % 2 == 1 {
+                    w *= 0.05; // notas longas começam em tempos/colcheias, não no "e" da semicolcheia
+                }
+                if d == 3 {
+                    w *= 0.6;
+                }
+                if pos + d == c.s || c.groups.contains(&(pos + d)) || (pos + d) % 4 == 0 {
+                    w *= 2.5;
                 }
                 w
             })
             .collect();
-        let d = rng.weighted(&ws) + 1;
+        let d = ds[rng.weighted(&ws)];
         let rest = pos > 0 && !cadence && rng.chance(c.rest);
         out.push((pos, d, rest));
         pos += d;
@@ -447,37 +455,56 @@ fn gen_phrase(rng: &mut Rng, c: &MelCfg, chords: &[i32]) -> Vec<Note> {
 }
 
 fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
-    let kp = rng.r(0.2, 0.9);
-    let ks = rng.r(0.0, 0.2);
-    let sp = rng.r(0.5, 1.0);
-    let ghost = rng.r(0.0, 0.12);
-    let div = [1usize, 2, 2, 4][rng.below(4)];
-    let hat_skip = rng.r(0.0, 0.25);
+    let beats = beats_of(steps, groups);
+    let nb = beats.len();
+    let four_floor = nb == 4 && rng.chance(0.25);
+    let ks = rng.r(0.05, 0.35); // sincopas do bumbo
+    let ghost = rng.r(0.0, 0.1);
+    let div = [2usize, 2, 2, 1, 4][rng.below(5)];
     let perc_on = rng.chance(0.5);
     let mut kick = vec![0.0; steps];
     let mut snare = vec![0.0; steps];
     let mut hat = vec![0.0; steps];
     let mut perc = vec![0.0; steps];
+
+    // caixa no contratempo: 2 e 4 em 4/4, 2 em 6/8 e 2/4, 2 e 3 na valsa
+    match nb {
+        2 => snare[beats[1]] = 0.9,
+        3 => {
+            snare[beats[1]] = 0.8;
+            snare[beats[2]] = 0.6;
+        }
+        _ => {
+            for i in (1..nb).step_by(2) {
+                snare[beats[i]] = 0.9;
+            }
+        }
+    }
+    kick[0] = 1.0;
+    for (i, &b) in beats.iter().enumerate().skip(1) {
+        if snare[b] > 0.0 {
+            continue;
+        }
+        if four_floor || (nb == 4 && i == 2 && rng.chance(0.85)) || (nb != 4 && rng.chance(0.4)) {
+            kick[b] = 0.8;
+        }
+    }
+    for &b in &beats {
+        for (off, p) in [(2usize, ks), (3, ks * 0.4)] {
+            let s = b + off;
+            if s < steps && snare[s] == 0.0 && kick[s] == 0.0 && !beats.contains(&s) && rng.chance(p) {
+                kick[s] = 0.6;
+            }
+        }
+    }
     for s in 0..steps {
-        let g = groups.contains(&s);
-        kick[s] = if s == 0 { 1.0 } else if g && rng.chance(kp) { 0.8 } else if rng.chance(ks) { 0.5 } else { 0.0 };
-    }
-    for (gi, &g) in groups.iter().enumerate() {
-        if gi % 2 == 1 && rng.chance(sp) {
-            snare[g] = 0.9;
+        if s % 2 == 1 && snare[s] == 0.0 && kick[s] == 0.0 && rng.chance(ghost) {
+            snare[s] = 0.2;
         }
-    }
-    if groups.len() >= 2 && snare.iter().all(|&v| v == 0.0) {
-        snare[groups[groups.len() / 2]] = 0.9;
-    }
-    for s in 0..steps {
-        if snare[s] == 0.0 && kick[s] == 0.0 && rng.chance(ghost) {
-            snare[s] = 0.25;
+        if s % div == 0 {
+            hat[s] = if beats.contains(&s) { 0.65 } else if s % 2 == 0 { 0.42 } else { 0.25 };
         }
-        if s % div == 0 && !rng.chance(hat_skip) {
-            hat[s] = if s % (div * 2) == 0 { 0.6 } else { 0.35 };
-        }
-        if perc_on && kick[s] == 0.0 && snare[s] == 0.0 && rng.chance(0.12) {
+        if perc_on && s % 2 == 0 && kick[s] == 0.0 && snare[s] == 0.0 && !beats.contains(&s) && rng.chance(0.2) {
             perc[s] = 0.5;
         }
     }
@@ -500,25 +527,13 @@ fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
     }
 }
 
-/// Padrão rítmico: sempre começa no passo 0; os grupos pesam mais que os demais passos.
-fn gen_onsets(rng: &mut Rng, steps: usize, groups: &[usize], p_group: f64, p_other: f64) -> Vec<usize> {
-    let mut v = vec![0];
-    for s in 1..steps {
-        let p = if groups.contains(&s) { p_group } else { p_other };
-        if rng.chance(p) {
-            v.push(s);
-        }
-    }
-    v
-}
-
 pub fn compose(rng: &mut Rng) -> Song {
     let root = 45 + rng.below(12) as i32;
     let scale = gen_scale(rng);
     let n = scale.len() as i32;
     let (steps, groups) = gen_meter(rng);
-    let bpm = rng.r(52.0, 152.0).round();
-    let swing = if rng.chance(0.4) { rng.r(0.05, 0.3) } else { 0.0 };
+    let bpm = rng.r(68.0, 128.0).round();
+    let swing = if rng.chance(0.35) { rng.r(0.05, 0.2) } else { 0.0 };
     let prog = gen_prog(rng, n);
     let l = prog.len();
     let sec_len = l * 4usize.div_ceil(l);
@@ -535,32 +550,59 @@ pub fn compose(rng: &mut Rng) -> Song {
         pad_on = true;
     }
 
-    let bp = rng.r(0.25, 0.9);
-    let bo = rng.r(0.0, 0.3);
-    let mut bass_pat: Vec<(usize, usize, u8)> = Vec::new();
-    let ons = gen_onsets(rng, steps, &groups, bp, bo);
-    let bw = [rng.r(0.3, 1.0), rng.r(0.0, 0.6), rng.r(0.0, 0.5)];
-    for (i, &s) in ons.iter().enumerate() {
-        let end = ons.get(i + 1).copied().unwrap_or(steps);
-        let kind = if s == 0 { 0 } else { rng.weighted(&bw) as u8 };
-        bass_pat.push((s, end - s, kind));
+    let kit = gen_kit(rng, steps, &groups);
+    let beats = beats_of(steps, &groups);
+
+    // baixo preso ao bumbo: toca onde o bumbo toca, mais alguns tempos e colcheias
+    let bb = rng.r(0.4, 0.9);
+    let bo = rng.r(0.0, 0.25);
+    let bw = [1.0, rng.r(0.0, 0.4), rng.r(0.0, 0.5)];
+    let mut ons: Vec<usize> = Vec::new();
+    for st in 0..steps {
+        let hit = st == 0
+            || (kit.kick[st] > 0.0 && rng.chance(0.9))
+            || (beats.contains(&st) && rng.chance(bb))
+            || (st % 2 == 0 && rng.chance(bo));
+        if hit {
+            ons.push(st);
+        }
     }
-    let cp = rng.r(0.15, 0.7);
-    let co = rng.r(0.0, 0.2);
-    let cons = gen_onsets(rng, steps, &groups, cp, co);
+    let mut bass_pat: Vec<(usize, usize, u8)> = Vec::new();
+    for (i, &st) in ons.iter().enumerate() {
+        let end = ons.get(i + 1).copied().unwrap_or(steps);
+        let kind = if st == 0 { 0 } else { rng.weighted(&bw) as u8 };
+        bass_pat.push((st, end - st, kind));
+    }
+
+    // acordes: nos tempos, nos contratempos (colcheias) ou sincopado
+    let style = rng.below(3);
+    let mut cons: Vec<usize> = Vec::new();
+    for st in 0..steps {
+        let on_beat = beats.contains(&st);
+        let off8 = st % 2 == 0 && !on_beat;
+        let hit = match style {
+            0 => on_beat,
+            1 => off8,
+            _ => st == 0 || (on_beat && rng.chance(0.6)) || (off8 && rng.chance(0.35)),
+        };
+        if hit {
+            cons.push(st);
+        }
+    }
+    if cons.is_empty() {
+        cons.push(0);
+    }
     let comp_pat: Vec<(usize, usize)> = cons
         .iter()
         .enumerate()
-        .map(|(i, &s)| {
+        .map(|(i, &st)| {
             let end = cons.get(i + 1).copied().unwrap_or(steps);
-            (s, ((end - s) as f64 * rng.r(0.4, 1.0)).ceil() as usize)
+            (st, ((end - st) as f64 * rng.r(0.4, 0.9)).ceil() as usize)
         })
         .collect();
-    let arp_rate = rng.int(1, 4) as usize;
+    let arp_rate = [1usize, 2, 2, 4][rng.below(4)];
     let alen = rng.int(3, 8) as usize;
     let arp_pat: Vec<usize> = (0..alen).map(|_| rng.below(if chord4 { 5 } else { 4 })).collect();
-
-    let kit = gen_kit(rng, steps, &groups);
 
     let lo = n + rng.int(0, 2);
     let cfg = MelCfg {
@@ -827,6 +869,11 @@ fn build_form(song: &Song, n_sec: usize, rng: &mut Rng) -> Vec<Sec> {
     v
 }
 
+/// Decide (de forma estável pela seed) se o fim da seção ganha uma virada de caixa.
+fn fill_roll(song: &Song, bar: usize) -> bool {
+    rng_noise(bar.wrapping_mul(31).wrapping_add(song.bpm as usize)) < 0.6
+}
+
 pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
     let step = 60.0 / song.bpm / 4.0;
     let s = song.steps;
@@ -892,19 +939,31 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
         }
         if sec.drums && !last_bar {
             let k = &song.kit;
+            let fill = in_sec == song.sec_len - 1 && si + 1 < n_sec && s >= 8 && fill_roll(song, bar);
+            let fill_from = s - 4;
+            if in_sec == 0 && si > 0 {
+                noise_hit(&mut m, rng, t0, 1.4, 0.07, 0.92, 0.0, 0.0, 0.25); // prato de ataque
+            }
             for st in 0..s {
-                let t = at(bar, st);
-                if k.kick[st] > 0.0 {
-                    kick(&mut m, t, 0.5 * k.kick[st], k);
+                let t = at(bar, st) + rng.r(0.0, 0.004);
+                let v = rng.r(0.9, 1.0);
+                let in_fill = fill && st >= fill_from;
+                if k.kick[st] > 0.0 && !(in_fill && st != fill_from) {
+                    kick(&mut m, t, 0.5 * k.kick[st] * v, k);
+                }
+                if in_fill {
+                    let x = (st - fill_from) as f64 / 3.0;
+                    noise_hit(&mut m, rng, t, k.s_len, (0.1 + 0.08 * x) * v, k.s_hp, k.s_tone, k.s_tf, 0.0);
+                    continue;
                 }
                 if k.snare[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, k.s_len, 0.14 * k.snare[st], k.s_hp, k.s_tone, k.s_tf, 0.0);
+                    noise_hit(&mut m, rng, t, k.s_len, 0.14 * k.snare[st] * v, k.s_hp, k.s_tone, k.s_tf, 0.0);
                 }
                 if k.hat[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, k.h_len, 0.07 * k.hat[st], k.h_hp, 0.0, 0.0, if st % 2 == 0 { 0.3 } else { -0.3 });
+                    noise_hit(&mut m, rng, t, k.h_len, 0.07 * k.hat[st] * v, k.h_hp, 0.0, 0.0, if st % 2 == 0 { 0.3 } else { -0.3 });
                 }
                 if k.perc[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, 0.05, 0.1 * k.perc[st], 0.5, 0.8, k.p_f, 0.4);
+                    noise_hit(&mut m, rng, t, 0.05, 0.1 * k.perc[st] * v, 0.5, 0.8, k.p_f, 0.4);
                 }
             }
         }
