@@ -1,0 +1,86 @@
+name: build
+
+# Roda quando uma release é publicada (anexa os pacotes a ela e publica o site).
+# Também pode ser disparado manualmente para publicar só o site.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: make bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palavra-musica-linux
+          path: bin
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: make web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palavra-musica-web
+          path: web/
+
+  publish:
+    if: github.event_name == 'release'
+    needs: [linux, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # só este job pode anexar arquivos à release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Empacotar
+        run: |
+          chmod +x dist/palavra-musica-linux/bin
+          mv dist/palavra-musica-linux/bin dist/palavra-musica-linux/palavra-musica
+          tar -czf "palavra-musica-$TAG-linux-x86_64.tar.gz" -C dist/palavra-musica-linux .
+          (cd dist/palavra-musica-web && zip -r "../../palavra-musica-$TAG-web.zip" .)
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - name: Anexar à release
+        run: gh release upload "$TAG" palavra-musica-"$TAG"-* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+
+  pages:
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: palavra-musica-web
+          path: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

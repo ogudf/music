@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>palavra → música</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b0c12;--card:rgba(255,255,255,.04);--bd:rgba(255,255,255,.08);--fg:#eceef6;--mut:#8d92a8;--acc:#7c9cff;--acc2:#c084fc}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center;padding:48px 16px;
+    background:radial-gradient(900px 500px at 15% -10%,rgba(124,156,255,.18),transparent 60%),radial-gradient(700px 500px at 100% 0,rgba(192,132,252,.14),transparent 60%),var(--bg)}
+  main{width:100%;max-width:720px}
+  h1{font-size:clamp(28px,6vw,40px);margin:0 0 8px;letter-spacing:-.02em;line-height:1.1}
+  h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  p.sub{color:var(--mut);margin:0 0 28px;max-width:56ch}
+  form{display:flex;gap:8px;padding:6px;border-radius:16px;background:var(--card);border:1px solid var(--bd);transition:border-color .2s,box-shadow .2s}
+  form:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px rgba(124,156,255,.15)}
+  input[type=text]{flex:1;min-width:0;padding:12px 14px;border:0;background:transparent;color:var(--fg);font-size:18px;outline:none}
+  input::placeholder{color:#5d6177}
+  button{padding:12px 20px;border-radius:12px;border:0;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#0b1020;font-weight:700;font-size:15px;cursor:pointer;transition:transform .1s,filter .2s}
+  button:hover:not(:disabled){filter:brightness(1.1)} button:active:not(:disabled){transform:scale(.97)}
+  button:focus-visible,.chip:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  button.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+  button:disabled{opacity:.5;cursor:wait}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 28px;align-items:center;color:var(--mut);font-size:14px}
+  .chip{padding:5px 12px;border-radius:999px;background:var(--card);border:1px solid var(--bd);color:var(--fg);font-weight:500;font-size:14px}
+  .chip:hover{border-color:var(--acc)}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:18px;margin-bottom:16px;backdrop-filter:blur(8px)}
+  canvas{width:100%;display:block;border-radius:10px;background:rgba(0,0,0,.28)}
+  #wave{height:120px;cursor:pointer}
+  #roll{height:130px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+  #play{min-width:130px}
+  .row .t{margin-left:auto;color:var(--mut);font-variant-numeric:tabular-nums;font-size:14px}
+  #info{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0}
+  .tile{background:rgba(0,0,0,.25);border-radius:12px;padding:10px 12px;min-width:0}
+  .tile.wide{grid-column:1/-1}
+  .tile dt{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .tile dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+  h2{font-size:13px;color:var(--mut);font-weight:600;margin:0 0 12px;text-transform:uppercase;letter-spacing:.08em}
+  #err{color:#ff8b8b;margin:12px 0 0}
+  #out{animation:in .4s ease}
+  @keyframes in{from{opacity:0;transform:translateY(8px)}}
+  [hidden]{display:none!important}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  @media(max-width:480px){body{padding:28px 12px}.row .t{width:100%;margin:0;text-align:right}}
+</style>
+</head>
+<body>
+<main>
+  <h1>palavra <span>→ música</span></h1>
+  <p class="sub">Digite uma palavra. A mesma palavra sempre gera a mesma música instrumental, sintetizada no seu navegador (Rust + WebAssembly).</p>
+  <form id="f">
+    <input id="w" type="text" placeholder="ex.: oceano" autocomplete="off" autofocus>
+    <button id="go">Gerar</button>
+  </form>
+  <div class="chips" id="chips">tente:</div>
+  <p id="err" hidden></p>
+
+  <div id="out" hidden>
+    <div class="card">
+      <canvas id="wave"></canvas>
+      <div class="row">
+        <button id="play">▶ Tocar</button>
+        <button id="dl" class="sec">Baixar WAV</button>
+        <span class="t" id="time">0:00 / 0:00</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Ficha da música</h2>
+      <dl id="info"></dl>
+    </div>
+    <div class="card">
+      <h2>Frase da melodia</h2>
+      <canvas id="roll"></canvas>
+    </div>
+  </div>
+</main>
+<script>
+const SR = 44100;
+const $ = id => document.getElementById(id);
+let wasm, pcm, ctx, src, startedAt = 0, offset = 0, playing = false, info, word = '';
+
+async function boot() {
+  const r = await fetch('palavra_musica.wasm');
+  wasm = (await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports;
+}
+const ready = boot();
+for (const x of ['oceano', 'saudade', 'arroz', 'chuva', 'fogo']) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = x;
+  b.onclick = () => { $('w').value = x; $('f').requestSubmit(); };
+  $('chips').append(b);
+}
+
+function generate(w) {
+  const bytes = new TextEncoder().encode(w);
+  const p = wasm.input_ptr(bytes.length);
+  new Uint8Array(wasm.memory.buffer, p, bytes.length).set(bytes);
+  const frames = wasm.generate(32);
+  // copia: a memória do wasm pode crescer/mudar depois
+  pcm = new Float32Array(wasm.memory.buffer, wasm.pcm_ptr(), frames * 2).slice();
+  const ip = wasm.info_ptr(), il = wasm.info_len();
+  info = JSON.parse(new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ip, il)));
+  return frames;
+}
+
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const w = $('w').value.trim();
+  $('err').hidden = true;
+  if (!w) return;
+  stop(true);
+  $('go').disabled = true; $('go').textContent = 'Gerando…';
+  await ready;
+  await new Promise(r => setTimeout(r, 30)); // deixa o botão repintar
+  try {
+    word = w;
+    const frames = generate(w);
+    show(frames);
+    start(0);
+  } catch (err) {
+    $('err').textContent = 'Erro: ' + err.message; $('err').hidden = false;
+  }
+  $('go').disabled = false; $('go').textContent = 'Gerar';
+});
+
+function dur() { return pcm.length / 2 / SR; }
+function fmt(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+function show(frames) {
+  $('out').hidden = false;
+  const rows = [
+    ['Palavra', word], ['Seed', '0x' + info.seed],
+    ['Tom', `${info.tom} ${info.modo}`], ['Andamento', `${info.bpm} bpm · ${info.compassos} compassos`],
+    ['Graus', info.graus.join(' – ')],
+    ['Melodia', info.melodia], ['Acordes', info.acordes], ['Arpejo', info.arpejo],
+  ];
+  $('info').replaceChildren(...rows.flatMap(([k, v]) => {
+    const t = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    t.className = 'tile' + (v && String(v).length > 22 ? ' wide' : '');
+    dt.textContent = k; dd.textContent = v; t.append(dt, dd); return [t];
+  }));
+  drawRoll(); drawWave(0);
+}
+
+function fit(c) {
+  const d = devicePixelRatio || 1, r = c.getBoundingClientRect();
+  c.width = r.width * d; c.height = r.height * d;
+  const g = c.getContext('2d'); g.scale(d, d);
+  return [g, r.width, r.height];
+}
+
+let peaks;
+function drawWave(frac) {
+  const [g, w, h] = fit($('wave'));
+  if (!peaks || peaks.w !== Math.floor(w)) {
+    const n = Math.floor(w), frames = pcm.length / 2, per = frames / n;
+    peaks = { w: n, v: new Float32Array(n) };
+    for (let x = 0; x < n; x++) {
+      let m = 0;
+      for (let i = Math.floor(x * per); i < Math.floor((x + 1) * per); i += 8) m = Math.max(m, Math.abs(pcm[i * 2]));
+      peaks.v[x] = m;
+    }
+  }
+  const bw = 3, gap = 2, step = bw + gap, bars = Math.floor(w / step);
+  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#7c9cff'); gr.addColorStop(1, '#c084fc');
+  for (let i = 0; i < bars; i++) {
+    const x0 = Math.floor(i * peaks.w / bars), x1 = Math.max(x0 + 1, Math.floor((i + 1) * peaks.w / bars));
+    let m = 0; for (let x = x0; x < x1; x++) m = Math.max(m, peaks.v[x]);
+    const a = Math.max(m * (h / 2 - 6), 1.5);
+    g.fillStyle = i / bars < frac ? gr : 'rgba(255,255,255,.18)';
+    g.beginPath(); g.roundRect(i * step, h / 2 - a, bw, a * 2, 1.5); g.fill();
+  }
+  if (frac > 0) { g.fillStyle = '#fff'; g.fillRect(frac * w - .75, 0, 1.5, h); }
+}
+
+function drawRoll() {
+  const [g, w, h] = fit($('roll'));
+  const n = info.frase; if (!n.length) return;
+  const lo = Math.min(...n.map(x => x[2])) - 1, hi = Math.max(...n.map(x => x[2])) + 1;
+  const total = 32, ph = h / (hi - lo + 1);
+  g.strokeStyle = 'rgba(255,255,255,.07)';
+  for (let b = 0; b <= 4; b++) { g.beginPath(); g.moveTo(b * w / 4, 0); g.lineTo(b * w / 4, h); g.stroke(); }
+  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#7c9cff'); gr.addColorStop(1, '#c084fc'); g.fillStyle = gr;
+  for (const [s, l, m] of n) {
+    g.beginPath(); g.roundRect(s / total * w + 1, h - (m - lo + 1) * ph + 1, l / total * w - 2, Math.max(ph - 2, 3), 3); g.fill();
+  }
+}
+
+function start(at) {
+  ctx = ctx || new AudioContext({ sampleRate: SR });
+  ctx.resume();
+  const buf = ctx.createBuffer(2, pcm.length / 2, SR);
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  for (let i = 0; i < L.length; i++) { L[i] = pcm[2 * i]; R[i] = pcm[2 * i + 1]; }
+  src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+  src.onended = () => { if (playing && ctx.currentTime - startedAt + offset >= dur() - 0.1) { stop(true); } };
+  offset = at; startedAt = ctx.currentTime; src.start(0, at);
+  playing = true; $('play').textContent = '⏸ Pausar'; requestAnimationFrame(tick);
+}
+function stop(reset) {
+  if (src) { src.onended = null; try { src.stop(); } catch {} src = null; }
+  if (playing) offset += ctx.currentTime - startedAt;
+  playing = false; if (reset) offset = 0;
+  $('play').textContent = '▶ Tocar';
+  if (pcm && $('out').hidden === false) { drawWave(offset / dur()); $('time').textContent = `${fmt(offset)} / ${fmt(dur())}`; }
+}
+function tick() {
+  if (!playing) return;
+  const t = offset + ctx.currentTime - startedAt;
+  drawWave(Math.min(t / dur(), 1)); $('time').textContent = `${fmt(t)} / ${fmt(dur())}`;
+  requestAnimationFrame(tick);
+}
+$('play').onclick = () => { if (!pcm) return; playing ? stop(false) : start(offset); };
+$('wave').onclick = e => {
+  if (!pcm) return;
+  const r = e.target.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * dur();
+  const was = playing; stop(false); offset = at; was ? start(at) : (drawWave(at / dur()), $('time').textContent = `${fmt(at)} / ${fmt(dur())}`);
+};
+addEventListener('resize', () => { if (pcm) { peaks = null; drawRoll(); drawWave(offset / dur()); } });
+
+$('dl').onclick = () => {
+  const n = pcm.length / 2, b = new DataView(new ArrayBuffer(44 + n * 4));
+  const s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + n * 4, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); b.setUint16(22, 2, true); b.setUint32(24, SR, true); b.setUint32(28, SR * 4, true);
+  b.setUint16(32, 4, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, n * 4, true);
+  for (let i = 0; i < n * 2; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  a.download = (word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_') || 'musica') + '.wav'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+</script>
+</body>
+</html>
