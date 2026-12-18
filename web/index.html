@@ -131,7 +131,7 @@ function show(frames) {
   $('out').hidden = false;
   const rows = [
     ['Palavra', word], ['Seed', '0x' + info.seed],
-    ['Tom', `${info.tom} ${info.modo}`], ['Andamento', `${info.bpm} bpm · ${info.compassos} compassos`],
+    ['Tom', `${info.tom} · escala de ${info.modo}`], ['Compasso', info.compasso], ['Andamento', `${info.bpm} bpm · ${info.compassos} compassos`],
     ['Graus', info.graus.join(' – ')],
     ['Melodia', info.melodia], ['Acordes', info.acordes], ['Arpejo', info.arpejo],
   ];
@@ -178,9 +178,10 @@ function drawRoll() {
   const [g, w, h] = fit($('roll'));
   const n = info.frase; if (!n.length) return;
   const lo = Math.min(...n.map(x => x[2])) - 1, hi = Math.max(...n.map(x => x[2])) + 1;
-  const total = 32, ph = h / (hi - lo + 1);
+  const total = info.passos, ph = h / (hi - lo + 1);
   g.strokeStyle = 'rgba(255,255,255,.07)';
-  for (let b = 0; b <= 4; b++) { g.beginPath(); g.moveTo(b * w / 4, 0); g.lineTo(b * w / 4, h); g.stroke(); }
+  const nb = Math.round(info.passos / info.porcompasso);
+  for (let b = 0; b <= nb; b++) { g.beginPath(); g.moveTo(b * w / nb, 0); g.lineTo(b * w / nb, h); g.stroke(); }
   const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#7c9cff'); gr.addColorStop(1, '#c084fc'); g.fillStyle = gr;
   for (const [s, l, m] of n) {
     g.beginPath(); g.roundRect(s / total * w + 1, h - (m - lo + 1) * ph + 1, l / total * w - 2, Math.max(ph - 2, 3), 3); g.fill();

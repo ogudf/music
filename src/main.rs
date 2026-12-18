@@ -51,23 +51,23 @@ fn main() {
         eprintln!("nenhuma palavra informada");
         std::process::exit(1);
     }
-    let bars = bars.clamp(8, 128) / 4 * 4;
     let seed = seed_from_word(&word);
     let mut rng = Rng(seed);
     let song = compose(&mut rng);
-    let mode_name = MODES.iter().find(|(_, s)| *s == song.scale).map(|(n, _)| *n).unwrap_or("?");
+    let bars = song.fit_bars(bars);
     let path = output.unwrap_or_else(|| {
         let safe: String = word.trim().to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
         std::fs::create_dir_all("out").ok();
         format!("out/{safe}.mp3")
     });
-    println!("palavra: {word}");
-    println!("seed:    {seed} (0x{seed:016x})");
-    println!("tom:     {} {} | {:.0} bpm | {} compassos", NOTE_NAMES[(song.root % 12) as usize], mode_name, song.bpm, bars);
-    println!("timbres: melodia={} | acordes={} | arpejo={}", song.lead.name(), song.pad.name(), song.arp.name());
-    println!("graus:   {:?}", song.prog.iter().map(|d| d + 1).collect::<Vec<_>>());
+    println!("palavra:  {word}");
+    println!("seed:     {seed} (0x{seed:016x})");
+    for l in info_lines(&song) {
+        println!("{l}");
+    }
+    println!("compassos: {bars}");
     let mut m = render(&song, bars, &mut rng);
-    finish(&mut m);
+    finish(&mut m, &song);
     match encode_mp3(&m, &path) {
         Ok(()) => println!("gerado:  {path} ({:.0}s, instrumental)", m.l.len() as f64 / SR as f64),
         Err(e) => {

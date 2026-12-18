@@ -20,14 +20,21 @@ make        # compila e deixa o executável em ./bin
 ./bin sol -o sol.mp3 -b 16    # arquivo e número de compassos (padrão 32)
 ```
 
-O terminal mostra a seed, o tom, o modo e o andamento.
+O terminal mostra a seed, a escala, o compasso, a harmonia e os timbres sorteados.
 
 ## Como funciona
 
 - A palavra (sem diferenciar maiúsculas) passa por FNV-1a de 64 bits e vira a seed.
-- A seed define tom, modo (maior, menor, dórico, mixolídio, lídio), andamento (72 a 120 bpm) e uma progressão de acordes clássica.
-- A melodia anda por graus próximos da escala, pousa em notas do acorde nos tempos fortes, repete frases (A A B A) e termina na tônica.
-- Síntese própria (lead, pad, baixo, pluck, bateria), reverb e fade-out; codificação MP3 com LAME a 192 kbps.
+- Nada é escolhido de listas prontas: a seed alimenta um gerador (SplitMix64) que sorteia **tudo**:
+  - **escala**: reparte 12 semitons em 5 a 8 passos de 1 a 3 semitons (exige terça e quinta);
+  - **compasso**: 6 a 16 passos, com grupos de acento (3+3, 4+4, 3+4+2, ...), andamento de 52 a 152 bpm e swing;
+  - **harmonia**: passeio pelos graus com "personalidade" própria, 2 a 8 acordes, tríades ou com sétima;
+  - **timbres**: espectro de harmônicos, FM, desafinação, inarmonicidade, sopro, envelope e vibrato de cada voz;
+  - **bateria, baixo, acordes rítmicos e arpejo**: padrões gerados sobre o compasso (ou ausentes);
+  - **melodia**: motivos de ritmo e contorno que se repetem pelos acordes, frases A/B/C e cadência na tônica;
+  - **forma**: intro, seções, quebras, oitava acima no refrão, modulação e final;
+  - **mixagem**: reverb (tamanho e quantidade), eco, filtro e chiado de vinil.
+- Síntese própria, reverb e fade-out; codificação MP3 com LAME a 192 kbps.
 
 ## Site (WebAssembly)
 
