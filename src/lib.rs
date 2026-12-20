@@ -55,7 +55,9 @@ impl Rng {
     }
 }
 
-pub const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+pub const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 // ---------- timbres gerados ----------
 
@@ -95,7 +97,7 @@ impl Timbre {
             Role::Comp => (3, 10, (0.002, 0.04), (0.8, 6.0), (0.08, 0.3)),
         };
         let n = rng.int(nlo, nhi) as usize;
-        let rolloff = rng.r(0.6, 2.4);
+        let rolloff = rng.r(1.1, 2.6);
         let even = rng.r(0.1, 1.0);
         let harm: Vec<f64> = (1..=n)
             .map(|k| {
@@ -114,27 +116,47 @@ impl Timbre {
             _ => 0.2,
         };
         let fm_on = rng.chance(fm_p);
-        let ratios = [0.5, 1.0, 1.0, 2.0, 3.0, 3.5, 4.0, 1.41, 2.76];
+        let ratios = [0.5, 1.0, 1.0, 2.0, 2.0, 3.0, 4.0];
         let sustained = matches!(role, Role::Pad | Role::Lead);
         Timbre {
             harm,
-            bright_decay: if rng.chance(0.55) { rng.r(0.05, 1.2) } else { 0.0 },
-            detune: if matches!(role, Role::Pad | Role::Lead | Role::Comp) && rng.chance(0.65) { rng.r(0.001, 0.012) } else { 0.0 },
-            fm_index: if fm_on { rng.r(0.3, 3.0) } else { 0.0 },
+            bright_decay: if rng.chance(0.55) {
+                rng.r(0.05, 1.2)
+            } else {
+                0.0
+            },
+            detune: if matches!(role, Role::Pad | Role::Lead | Role::Comp) && rng.chance(0.65) {
+                rng.r(0.0008, 0.0025)
+            } else {
+                0.0
+            },
+            fm_index: if fm_on { rng.r(0.3, 1.8) } else { 0.0 },
             fm_ratio: ratios[rng.below(ratios.len())],
             fm_decay: rng.r(1.0, 14.0),
-            inharm: if role == Role::Arp && rng.chance(0.35) { rng.r(0.003, 0.03) } else { 0.0 },
+            inharm: 0.0,
             atk: rng.r(atk.0, atk.1),
             decay: rng.r(decay.0, decay.1),
             rel: rng.r(rel.0, rel.1),
             vib_rate: rng.r(3.5, 6.5),
-            vib_depth: if sustained && rng.chance(0.6) { rng.r(0.001, 0.007) } else { 0.0 },
-            noise: if rng.chance(0.25) { rng.r(0.01, 0.08) } else { 0.0 },
+            vib_depth: if sustained && rng.chance(0.6) {
+                rng.r(0.002, 0.005)
+            } else {
+                0.0
+            },
+            noise: if rng.chance(0.2) {
+                rng.r(0.005, 0.03)
+            } else {
+                0.0
+            },
         }
     }
 
     pub fn describe(&self) -> String {
-        let mut s = format!("{} parciais, ataque {:.0} ms", self.harm.len(), self.atk * 1000.0);
+        let mut s = format!(
+            "{} parciais, ataque {:.0} ms",
+            self.harm.len(),
+            self.atk * 1000.0
+        );
         if self.fm_index > 0.0 {
             s += &format!(", FM {:.1}x/{:.1}", self.fm_ratio, self.fm_index);
         }
@@ -242,18 +264,67 @@ pub fn hz(m: f64) -> f64 {
 }
 
 pub fn scale_name(s: &Song) -> String {
-    format!("{} notas ({})", s.scale.len(), s.scale.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("-"))
+    format!(
+        "{} notas ({})",
+        s.scale.len(),
+        s.scale
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join("-")
+    )
 }
 
 pub fn info_lines(s: &Song) -> Vec<String> {
     vec![
-        format!("tom:      {} · escala de {}", NOTE_NAMES[(s.root % 12) as usize], scale_name(s)),
-        format!("compasso: {} passos (grupos de {}) · {:.0} bpm · swing {:.0}%", s.steps, groups_desc(s), s.bpm, s.swing * 100.0),
-        format!("graus:    {:?} ({} compassos por seção)", s.prog.iter().map(|d| d + 1).collect::<Vec<_>>(), s.sec_len),
+        format!(
+            "tom:      {} · escala de {}",
+            NOTE_NAMES[(s.root % 12) as usize],
+            scale_name(s)
+        ),
+        format!(
+            "compasso: {} passos (grupos de {}) · {:.0} bpm · swing {:.0}%",
+            s.steps,
+            groups_desc(s),
+            s.bpm,
+            s.swing * 100.0
+        ),
+        format!(
+            "graus:    {:?} ({} compassos por seção)",
+            s.prog.iter().map(|d| d + 1).collect::<Vec<_>>(),
+            s.sec_len
+        ),
         format!("melodia:  {}", s.lead.describe()),
-        format!("acordes:  {}{}", if s.pad_on { s.pad.describe() } else { "sem pad".into() }, if s.comp_on { format!(" | ritmo: {}", s.comp.describe()) } else { String::new() }),
-        format!("arpejo:   {}", if s.arp_on { s.arp.describe() } else { "sem arpejo".into() }),
-        format!("baixo:    {} | bateria: {}", if s.bass_on { s.bass.describe() } else { "sem baixo".into() }, if s.drums_on { "sim" } else { "não" }),
+        format!(
+            "acordes:  {}{}",
+            if s.pad_on {
+                s.pad.describe()
+            } else {
+                "sem pad".into()
+            },
+            if s.comp_on {
+                format!(" | ritmo: {}", s.comp.describe())
+            } else {
+                String::new()
+            }
+        ),
+        format!(
+            "arpejo:   {}",
+            if s.arp_on {
+                s.arp.describe()
+            } else {
+                "sem arpejo".into()
+            }
+        ),
+        format!(
+            "baixo:    {} | bateria: {}",
+            if s.bass_on {
+                s.bass.describe()
+            } else {
+                "sem baixo".into()
+            },
+            if s.drums_on { "sim" } else { "não" }
+        ),
     ]
 }
 
@@ -268,40 +339,77 @@ fn groups_desc(s: &Song) -> String {
 
 // ---------- geradores ----------
 
-/// Escala sorteada: reparte 12 semitons em 5..8 passos de 1..3 semitons,
-/// exigindo uma terça e uma quinta para a harmonia fazer sentido.
+/// Escala gerada por algoritmo, sem lista de modos. A tônica recebe quinta justa
+/// e uma terça (maior ou menor) sorteada; as outras notas são sorteadas entre os
+/// 12 semitons com peso pela consonância com a tônica (série harmônica) e um
+/// fator aleatório. Rejeita saltos maiores que 3 semitons e, em escalas com
+/// 6 notas, semitons; nas maiores, nunca dois semitons seguidos. Tamanho de 5 a 8 notas. Todas as notas
+/// são do temperamento igual, então nada desafina.
 fn gen_scale(rng: &mut Rng) -> Vec<i32> {
+    // consonância de cada intervalo com a tônica (0 = não usado)
+    const CONS: [f64; 12] = [0.0, 0.35, 1.0, 1.2, 1.2, 1.1, 0.3, 0.0, 0.9, 1.0, 0.9, 0.7];
     loop {
         let n = rng.int(5, 8) as usize;
-        let mut steps = vec![1i32; n];
-        let mut rem = 12 - n as i32;
-        while rem > 0 {
-            let i = rng.below(n);
-            if steps[i] < 3 {
-                steps[i] += 1;
-                rem -= 1;
+        for _ in 0..300 {
+            let mut set = vec![0, 7, if rng.chance(0.5) { 3 } else { 4 }];
+            let jit: Vec<f64> = (0..12).map(|_| rng.r(0.15, 1.8)).collect();
+            while set.len() < n {
+                let w: Vec<f64> = (0..12)
+                    .map(|x| {
+                        if set.contains(&x) {
+                            0.0
+                        } else {
+                            CONS[x as usize] * jit[x as usize]
+                        }
+                    })
+                    .collect();
+                if w.iter().sum::<f64>() <= 0.0 {
+                    break;
+                }
+                set.push(rng.weighted(&w) as i32);
+            }
+            if set.len() != n {
+                continue;
+            }
+            set.sort();
+            let gap = |i: usize| (set[(i + 1) % n] - set[i]).rem_euclid(12);
+            let gaps_ok = (0..n).all(|i| gap(i) <= 3 && !(gap(i) == 1 && gap((i + 1) % n) == 1));
+            if gaps_ok && valid_degrees(&set).len() >= 2 && valid_degrees(&set).contains(&0) {
+                return set;
             }
         }
-        let mut s = vec![0];
-        for st in &steps[..n - 1] {
-            s.push(s.last().unwrap() + st);
-        }
-        if s.contains(&7) && (s.contains(&3) || s.contains(&4)) {
-            return s;
-        }
     }
+}
+
+/// Graus cuja tríade é perfeita (maior ou menor, quinta justa).
+fn valid_degrees(scale: &[i32]) -> Vec<i32> {
+    let n = scale.len() as i32;
+    let at = |d: i32| scale[d.rem_euclid(n) as usize] + 12 * d.div_euclid(n);
+    (0..n)
+        .filter(|&d| matches!(at(d + 2) - at(d), 3 | 4) && at(d + 4) - at(d) == 7)
+        .collect()
+}
+
+/// Notas do acorde no grau `ch`; a sétima só entra se soar bem (menor ou maior).
+fn chord_tones(scale: &[i32], ch: i32, chord4: bool) -> Vec<i32> {
+    let n = scale.len() as i32;
+    let at = |d: i32| scale[d.rem_euclid(n) as usize] + 12 * d.div_euclid(n);
+    let mut v = vec![ch, ch + 2, ch + 4];
+    if chord4 && matches!(at(ch + 6) - at(ch), 10 | 11) {
+        v.push(ch + 6);
+    }
+    v
 }
 
 /// Compasso: majoritariamente 4/4 (16 passos), com alguns compassos "de verdade"
 /// (6/8, 3/4, 2/4, 3+3+2 e raramente 7/8) para variar sem perder o pulso.
 fn gen_meter(rng: &mut Rng) -> (usize, Vec<usize>) {
-    match rng.weighted(&[0.58, 0.07, 0.09, 0.09, 0.12, 0.05]) {
+    match rng.weighted(&[0.62, 0.06, 0.12, 0.1, 0.1]) {
         0 => (16, vec![0, 4, 8, 12]),
         1 => (8, vec![0, 4]),
         2 => (12, vec![0, 6]),
         3 => (12, vec![0, 4, 8]),
-        4 => (16, vec![0, 6, 12]),
-        _ => (14, vec![0, 4, 8]),
+        _ => (16, vec![0, 6, 12]),
     }
 }
 
@@ -314,22 +422,40 @@ fn beats_of(steps: usize, groups: &[usize]) -> Vec<usize> {
     }
 }
 
-/// Progressão: passeio aleatório pelos graus com uma "personalidade" sorteada.
-fn gen_prog(rng: &mut Rng, n: i32) -> Vec<i32> {
-    let len = if rng.chance(0.5) { 4 } else { rng.int(2, 8) as usize };
-    let w: Vec<f64> = (-3..=3).map(|d| if d == 0 { rng.r(0.0, 0.5) } else { rng.r(0.2, 1.5) }).collect();
-    let fifth = ((n as f64) * 0.57).round() as i32;
+/// Progressão: só graus com tríade perfeita; começa na tônica e anda por
+/// quartas/quintas e segundas/terças (movimentos que soam naturais).
+fn gen_prog(rng: &mut Rng, scale: &[i32]) -> Vec<i32> {
+    let n = scale.len() as i32;
+    let valid = valid_degrees(scale);
+    let len = [2usize, 4, 4, 4, 4, 8][rng.below(6)];
+    let (wf, ws, wr) = (rng.r(1.5, 4.0), rng.r(0.8, 2.0), rng.r(0.0, 0.5));
     let mut p = vec![0i32];
     while p.len() < len {
-        let mv = rng.weighted(&w) as i32 - 3;
-        p.push((p.last().unwrap() + mv).rem_euclid(n));
+        let cur = *p.last().unwrap();
+        let ws_: Vec<f64> = valid
+            .iter()
+            .map(|&d| {
+                let mv = (scale[d as usize] - scale[cur as usize]).rem_euclid(12);
+                match mv {
+                    0 => wr,
+                    5 | 7 => wf,
+                    2 | 3 | 4 | 8 | 9 => ws,
+                    _ => 0.25,
+                }
+            })
+            .collect();
+        p.push(valid[rng.weighted(&ws_)]);
     }
-    if len >= 3 && rng.chance(0.6) {
-        *p.last_mut().unwrap() = fifth;
+    // fecha o ciclo preparando a volta à tônica (dominante), quando existir
+    if len >= 4 && rng.chance(0.6) {
+        if let Some(&d) = valid.iter().find(|&&d| scale[d as usize] == 7) {
+            *p.last_mut().unwrap() = d;
+        }
     }
     if len > 1 && p.iter().all(|&x| x == p[0]) {
-        p[1] = fifth;
+        p[1] = valid.iter().copied().find(|&d| d != p[0]).unwrap_or(p[0]);
     }
+    let _ = n;
     p
 }
 
@@ -344,6 +470,7 @@ struct MelCfg {
     lo: i32,
     hi: i32,
     chord4: bool,
+    scale: Vec<i32>,
 }
 
 type Rhythm = Vec<(usize, usize, bool)>;
@@ -354,7 +481,10 @@ fn gen_rhythm(rng: &mut Rng, c: &MelCfg, density: f64, cadence: bool) -> Rhythm 
     let mut pos = 0;
     while pos < c.s {
         // só durações musicais: semicolcheia, colcheia, pontuada, semínima, ...
-        let ds: Vec<usize> = [1usize, 2, 3, 4, 6, 8].into_iter().filter(|&d| d <= c.s - pos).collect();
+        let ds: Vec<usize> = [1usize, 2, 3, 4, 6, 8]
+            .into_iter()
+            .filter(|&d| d <= c.s - pos)
+            .collect();
         let ws: Vec<f64> = ds
             .iter()
             .map(|&d| {
@@ -398,7 +528,13 @@ fn gen_contour(rng: &mut Rng, c: &MelCfg, len: usize) -> Vec<i32> {
 }
 
 fn reflect(x: i32, lo: i32, hi: i32) -> i32 {
-    let y = if x < lo { lo + (lo - x) } else if x > hi { hi - (x - hi) } else { x };
+    let y = if x < lo {
+        lo + (lo - x)
+    } else if x > hi {
+        hi - (x - hi)
+    } else {
+        x
+    };
     y.clamp(lo, hi)
 }
 
@@ -427,40 +563,59 @@ fn gen_phrase(rng: &mut Rng, c: &MelCfg, chords: &[i32]) -> Vec<Note> {
     let cad_k = gen_contour(rng, c, cad_r.len());
     let mut layout = vec![0usize];
     for _ in 1..bars - 1 {
-        let next = if rng.chance(0.45) { layout[rng.below(layout.len())] } else { rng.below(ntypes) };
+        let next = if rng.chance(0.45) {
+            layout[rng.below(layout.len())]
+        } else {
+            rng.below(ntypes)
+        };
         layout.push(next);
     }
     let mut notes = Vec::new();
     let mut cur = c.lo + rng.below(((c.hi - c.lo) / 2 + 1) as usize) as i32;
     for bar in 0..bars {
         let last_bar = bar == bars - 1;
-        let (rhy, con) = if last_bar { (&cad_r, &cad_k) } else { (&types[layout[bar]].0, &types[layout[bar]].1) };
+        let (rhy, con) = if last_bar {
+            (&cad_r, &cad_k)
+        } else {
+            (&types[layout[bar]].0, &types[layout[bar]].1)
+        };
         let ch = chords[bar];
-        let mut tones = vec![ch.rem_euclid(c.n), (ch + 2).rem_euclid(c.n), (ch + 4).rem_euclid(c.n)];
-        if c.chord4 {
-            tones.push((ch + 6).rem_euclid(c.n));
-        }
+        let tones: Vec<i32> = chord_tones(&c.scale, ch, c.chord4)
+            .iter()
+            .map(|d| d.rem_euclid(c.n))
+            .collect();
         for (k, &(st, len, rest)) in rhy.iter().enumerate() {
             cur = reflect(cur + con[k], c.lo, c.hi);
-            let strong = c.groups.contains(&st) || (last_bar && k + 1 == rhy.len());
+            let strong = c.groups.contains(&st) || len >= 3 || (last_bar && k + 1 == rhy.len());
             if strong {
                 cur = snap(cur, &tones, c.n, c.lo, c.hi);
             }
             if !rest {
-                notes.push(Note { start: bar * c.s + st, len, idx: cur });
+                notes.push(Note {
+                    start: bar * c.s + st,
+                    len,
+                    idx: cur,
+                });
             }
         }
     }
     notes
 }
 
-fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
+fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize], energy: f64) -> Kit {
     let beats = beats_of(steps, groups);
     let nb = beats.len();
     let four_floor = nb == 4 && rng.chance(0.25);
     let ks = rng.r(0.05, 0.35); // sincopas do bumbo
     let ghost = rng.r(0.0, 0.1);
-    let div = [2usize, 2, 2, 1, 4][rng.below(5)];
+    let div = if energy > 0.7 {
+        [1usize, 2, 2][rng.below(3)]
+    } else if energy > 0.35 {
+        2
+    } else {
+        [2usize, 4][rng.below(2)]
+    };
+    let halftime = nb == 4 && !four_floor && energy < 0.6 && rng.chance(0.35);
     let perc_on = rng.chance(0.5);
     let mut kick = vec![0.0; steps];
     let mut snare = vec![0.0; steps];
@@ -474,6 +629,7 @@ fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
             snare[beats[1]] = 0.8;
             snare[beats[2]] = 0.6;
         }
+        _ if halftime => snare[beats[2]] = 0.9,
         _ => {
             for i in (1..nb).step_by(2) {
                 snare[beats[i]] = 0.9;
@@ -485,14 +641,23 @@ fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
         if snare[b] > 0.0 {
             continue;
         }
-        if four_floor || (nb == 4 && i == 2 && rng.chance(0.85)) || (nb != 4 && rng.chance(0.4)) {
+        if four_floor
+            || (nb == 4 && i == 2 && rng.chance(0.85))
+            || (halftime && i == 3 && rng.chance(0.3))
+            || (nb != 4 && rng.chance(0.4))
+        {
             kick[b] = 0.8;
         }
     }
     for &b in &beats {
         for (off, p) in [(2usize, ks), (3, ks * 0.4)] {
             let s = b + off;
-            if s < steps && snare[s] == 0.0 && kick[s] == 0.0 && !beats.contains(&s) && rng.chance(p) {
+            if s < steps
+                && snare[s] == 0.0
+                && kick[s] == 0.0
+                && !beats.contains(&s)
+                && rng.chance(p)
+            {
                 kick[s] = 0.6;
             }
         }
@@ -502,9 +667,21 @@ fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
             snare[s] = 0.2;
         }
         if s % div == 0 {
-            hat[s] = if beats.contains(&s) { 0.65 } else if s % 2 == 0 { 0.42 } else { 0.25 };
+            hat[s] = if beats.contains(&s) {
+                0.65
+            } else if s % 2 == 0 {
+                0.42
+            } else {
+                0.25
+            };
         }
-        if perc_on && s % 2 == 0 && kick[s] == 0.0 && snare[s] == 0.0 && !beats.contains(&s) && rng.chance(0.2) {
+        if perc_on
+            && s % 2 == 0
+            && kick[s] == 0.0
+            && snare[s] == 0.0
+            && !beats.contains(&s)
+            && rng.chance(0.2)
+        {
             perc[s] = 0.5;
         }
     }
@@ -528,21 +705,26 @@ fn gen_kit(rng: &mut Rng, steps: usize, groups: &[usize]) -> Kit {
 }
 
 pub fn compose(rng: &mut Rng) -> Song {
+    let energy = rng.f();
     let root = 45 + rng.below(12) as i32;
     let scale = gen_scale(rng);
     let n = scale.len() as i32;
     let (steps, groups) = gen_meter(rng);
-    let bpm = rng.r(68.0, 128.0).round();
-    let swing = if rng.chance(0.35) { rng.r(0.05, 0.2) } else { 0.0 };
-    let prog = gen_prog(rng, n);
+    let bpm = (74.0 + energy * 50.0 + rng.r(-6.0, 6.0)).round();
+    let swing = if energy < 0.6 && rng.chance(0.35) {
+        rng.r(0.05, 0.2)
+    } else {
+        0.0
+    };
+    let prog = gen_prog(rng, &scale);
     let l = prog.len();
     let sec_len = l * 4usize.div_ceil(l);
     let chord4 = rng.chance(0.45);
     let voice_oct = rng.int(0, 1);
 
     // camadas existentes
-    let drums_on = rng.chance(0.75);
-    let bass_on = rng.chance(0.85);
+    let drums_on = rng.chance(0.85);
+    let bass_on = rng.chance(0.9);
     let mut pad_on = rng.chance(0.6);
     let arp_on = rng.chance(0.55);
     let comp_on = rng.chance(0.5);
@@ -550,7 +732,7 @@ pub fn compose(rng: &mut Rng) -> Song {
         pad_on = true;
     }
 
-    let kit = gen_kit(rng, steps, &groups);
+    let kit = gen_kit(rng, steps, &groups, energy);
     let beats = beats_of(steps, &groups);
 
     // baixo preso ao bumbo: toca onde o bumbo toca, mais alguns tempos e colcheias
@@ -600,44 +782,75 @@ pub fn compose(rng: &mut Rng) -> Song {
             (st, ((end - st) as f64 * rng.r(0.4, 0.9)).ceil() as usize)
         })
         .collect();
-    let arp_rate = [1usize, 2, 2, 4][rng.below(4)];
+    let arp_rate = if energy > 0.6 {
+        [1usize, 2, 2][rng.below(3)]
+    } else {
+        [2usize, 2, 4][rng.below(3)]
+    };
     let alen = rng.int(3, 8) as usize;
-    let arp_pat: Vec<usize> = (0..alen).map(|_| rng.below(if chord4 { 5 } else { 4 })).collect();
+    let arp_pat: Vec<usize> = (0..alen)
+        .map(|_| rng.below(if chord4 { 5 } else { 4 }))
+        .collect();
 
     let lo = n + rng.int(0, 2);
     let cfg = MelCfg {
         s: steps,
         n,
         groups: groups.clone(),
-        density: rng.r(0.1, 0.9),
+        density: (0.15 + 0.7 * energy + rng.r(-0.15, 0.15)).clamp(0.1, 0.9),
         rest: rng.r(0.0, 0.3),
         leap: rng.r(0.05, 0.35),
         rep: rng.r(0.0, 0.3),
         lo,
-        hi: lo + rng.int(5, n + 3),
+        hi: lo + rng.int(5, n + 1),
         chord4,
+        scale: scale.clone(),
     };
     let nph = rng.int(2, 3) as usize;
     let chords_sec: Vec<i32> = (0..sec_len).map(|b| prog[b % l]).collect();
-    let phrases: Vec<Vec<Note>> = (0..nph).map(|_| gen_phrase(rng, &cfg, &chords_sec)).collect();
+    let phrases: Vec<Vec<Note>> = (0..nph)
+        .map(|_| gen_phrase(rng, &cfg, &chords_sec))
+        .collect();
 
     let lead = Timbre::random(rng, Role::Lead);
     let pad = Timbre::random(rng, Role::Pad);
     let bass = Timbre::random(rng, Role::Bass);
     let arp = Timbre::random(rng, Role::Arp);
     let comp = Timbre::random(rng, Role::Comp);
-    let mix = [rng.r(0.8, 1.3), rng.r(0.7, 1.3), rng.r(0.8, 1.2), rng.r(0.7, 1.4), rng.r(0.7, 1.4)];
+    let mix = [
+        rng.r(0.8, 1.3),
+        rng.r(0.7, 1.3),
+        rng.r(0.8, 1.2),
+        rng.r(0.7, 1.4),
+        rng.r(0.7, 1.4),
+    ];
 
     let fl = rng.int(2, 4) as usize;
     let form_seq: Vec<usize> = (0..fl).map(|_| rng.below(nph)).collect();
-    let mod_semi = if rng.chance(0.35) { rng.int(1, 5) } else { 0 };
+    let mod_semi = if rng.chance(0.35) {
+        [2, 5][rng.below(2)]
+    } else {
+        0
+    };
     let break_p = rng.r(0.0, 0.3);
 
-    let wet = rng.r(0.15, 1.4) as f32;
+    let wet = (rng.r(0.2, 0.9) * (1.2 - 0.5 * energy)) as f32;
     let room = rng.r(0.5, 1.8) as f32;
-    let echo = if rng.chance(0.5) { Some((rng.int(2, 7) as usize, rng.r(0.25, 0.55))) } else { None };
-    let lp = if rng.chance(0.35) { Some((1.0 - (-2.0 * PI * rng.r(2500.0, 9000.0) / SR as f64).exp()) as f32) } else { None };
-    let vinyl = if rng.chance(0.25) { rng.r(0.3, 1.0) } else { 0.0 };
+    let echo = if rng.chance(0.5) {
+        Some((rng.int(2, 7) as usize, rng.r(0.25, 0.55)))
+    } else {
+        None
+    };
+    let lp = if rng.chance(0.35) {
+        Some((1.0 - (-2.0 * PI * rng.r(2500.0, 9000.0) / SR as f64).exp()) as f32)
+    } else {
+        None
+    };
+    let vinyl = if rng.chance(0.25) {
+        rng.r(0.3, 1.0)
+    } else {
+        0.0
+    };
 
     Song {
         root,
@@ -738,13 +951,21 @@ pub fn voice(m: &mut Mix, start: f64, dur: f64, freq: f64, amp: f64, pan: f64, t
             break;
         }
         let t = i as f64 / SR as f64;
-        let mut env = if t < tb.atk { t / tb.atk } else { (-tb.decay * (t - tb.atk)).exp() };
+        let mut env = if t < tb.atk {
+            t / tb.atk
+        } else {
+            (-tb.decay * (t - tb.atk)).exp()
+        };
         if t > dur {
             env *= (-(t - dur) / tb.rel * 4.0).exp();
         }
         let vib = 1.0 + tb.vib_depth * (2.0 * PI * tb.vib_rate * t).sin() * (t / 0.3).min(1.0);
         ph += 2.0 * PI * freq * vib / SR as f64;
-        let pm = if tb.fm_index > 0.0 { tb.fm_index * (-tb.fm_decay * t).exp() * (tb.fm_ratio * ph).sin() } else { 0.0 };
+        let pm = if tb.fm_index > 0.0 {
+            tb.fm_index * (-tb.fm_decay * t).exp() * (tb.fm_ratio * ph).sin()
+        } else {
+            0.0
+        };
         let mut s = partials(ph + pm, harm, tb.bright_decay, t, tb.inharm);
         if tb.detune > 0.0 {
             ph2 += 2.0 * PI * freq * (1.0 + tb.detune) * vib / SR as f64;
@@ -777,7 +998,17 @@ pub fn kick(m: &mut Mix, start: f64, amp: f64, k: &Kit) {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn noise_hit(m: &mut Mix, rng: &mut Rng, start: f64, len: f64, amp: f64, hp: f64, tone: f64, tone_f: f64, pan: f64) {
+pub fn noise_hit(
+    m: &mut Mix,
+    rng: &mut Rng,
+    start: f64,
+    len: f64,
+    amp: f64,
+    hp: f64,
+    tone: f64,
+    tone_f: f64,
+    pan: f64,
+) {
     let s0 = (start * SR as f64) as usize;
     let n = (len * SR as f64) as usize;
     let mut prev = 0.0;
@@ -852,19 +1083,58 @@ fn build_form(song: &Song, n_sec: usize, rng: &mut Rng) -> Vec<Sec> {
     for i in 0..n_sec {
         let intro = i == 0 && n_sec > 2;
         let outro = i == n_sec - 1 && n_sec > 2;
-        let phrase = if intro || outro { 0 } else { song.form_seq[(i.saturating_sub(1)) % song.form_seq.len()] };
+        let phrase = if intro || outro {
+            0
+        } else {
+            song.form_seq[(i.saturating_sub(1)) % song.form_seq.len()]
+        };
         let brk = !intro && !outro && i > 1 && rng.chance(song.break_p);
-        let up = if song.mod_semi != 0 && i >= mod_from && n_sec >= 4 { song.mod_semi } else { 0 };
+        let up = if song.mod_semi != 0 && i >= mod_from && n_sec >= 4 {
+            song.mod_semi
+        } else {
+            0
+        };
         let (pad, bass, arp, comp, drums, lead) = if intro {
             let p = rng.chance(0.6);
-            (song.pad_on && (p || !song.arp_on), song.bass_on && rng.chance(0.4), song.arp_on && !p, song.comp_on && rng.chance(0.3), false, rng.chance(0.15))
+            (
+                song.pad_on && (p || !song.arp_on),
+                song.bass_on && rng.chance(0.4),
+                song.arp_on && !p,
+                song.comp_on && rng.chance(0.3),
+                false,
+                rng.chance(0.15),
+            )
         } else if outro {
-            (song.pad_on, song.bass_on && rng.chance(0.5), song.arp_on, false, false, true)
+            (
+                song.pad_on,
+                song.bass_on && rng.chance(0.5),
+                song.arp_on,
+                false,
+                false,
+                true,
+            )
         } else {
-            (song.pad_on && rng.chance(0.92), song.bass_on && !brk, song.arp_on && rng.chance(0.9), song.comp_on && rng.chance(0.9), song.drums_on && !brk && (i >= 2 || n_sec <= 2 || rng.chance(0.5)), !brk || rng.chance(0.5))
+            (
+                song.pad_on && rng.chance(0.92),
+                song.bass_on && !brk,
+                song.arp_on && rng.chance(0.9),
+                song.comp_on && rng.chance(0.9),
+                song.drums_on && !brk && (i >= 2 || n_sec <= 2 || rng.chance(0.5)),
+                !brk || rng.chance(0.5),
+            )
         };
         let chorus = phrase > 0 && !intro && !outro;
-        v.push(Sec { phrase, up, pad, bass, arp, comp, drums, lead, lead_up: chorus && rng.chance(0.4) });
+        v.push(Sec {
+            phrase,
+            up,
+            pad,
+            bass,
+            arp,
+            comp,
+            drums,
+            lead,
+            lead_up: chorus && rng.chance(0.4),
+        });
     }
     v
 }
@@ -880,19 +1150,21 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
     let bar_len = step * s as f64;
     let tail = 4.0;
     let total = ((bars as f64 * bar_len + tail) * SR as f64) as usize;
-    let mut m = Mix { l: vec![0.0; total], r: vec![0.0; total] };
-    let mut lead_bus = Mix { l: vec![0.0; total], r: vec![0.0; total] };
+    let mut m = Mix {
+        l: vec![0.0; total],
+        r: vec![0.0; total],
+    };
+    let mut lead_bus = Mix {
+        l: vec![0.0; total],
+        r: vec![0.0; total],
+    };
     let n = song.n();
     let n_sec = bars / song.sec_len;
     let form = build_form(song, n_sec, rng);
-    let at = |bar: usize, st: usize| (bar * s + st) as f64 * step + if st % 2 == 1 { song.swing * step } else { 0.0 };
-    let tones = |ch: i32| -> Vec<i32> {
-        let mut v = vec![ch, ch + 2, ch + 4];
-        if song.chord4 {
-            v.push(ch + 6);
-        }
-        v
+    let at = |bar: usize, st: usize| {
+        (bar * s + st) as f64 * step + if st % 2 == 1 { song.swing * step } else { 0.0 }
     };
+    let tones = |ch: i32| chord_tones(&song.scale, ch, song.chord4);
 
     for bar in 0..bars {
         let si = bar / song.sec_len;
@@ -906,14 +1178,30 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
         if sec.pad {
             for (k, &d) in tones(ch).iter().enumerate() {
                 let pan = (k as f64 - 1.5) * 0.12;
-                voice(&mut m, t0, bar_len * 0.98, hz(pitch(song, d + n + song.voice_oct * n, up)), 0.075 * song.mix[1], pan, &song.pad);
+                voice(
+                    &mut m,
+                    t0,
+                    bar_len * 0.98,
+                    hz(pitch(song, d + n + song.voice_oct * n, up)),
+                    0.075 * song.mix[1],
+                    pan,
+                    &song.pad,
+                );
             }
         }
         if sec.comp {
             for &(st, len) in &song.comp_pat {
                 let t = at(bar, st) + rng.r(0.0, 0.006);
                 for (k, &d) in tones(ch).iter().enumerate() {
-                    voice(&mut m, t, len as f64 * step * 0.95, hz(pitch(song, d + n, up)), 0.06 * song.mix[4], (k as f64 - 1.0) * 0.18, &song.comp);
+                    voice(
+                        &mut m,
+                        t,
+                        len as f64 * step * 0.95,
+                        hz(pitch(song, d + n, up)),
+                        0.06 * song.mix[4],
+                        (k as f64 - 1.0) * 0.18,
+                        &song.comp,
+                    );
                 }
             }
         }
@@ -924,7 +1212,15 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
                     1 => ch + 4 - n,
                     _ => ch,
                 };
-                voice(&mut m, at(bar, st), len as f64 * step * 0.9, hz(pitch(song, idx, up)), 0.26 * song.mix[2], 0.0, &song.bass);
+                voice(
+                    &mut m,
+                    at(bar, st),
+                    len as f64 * step * 0.9,
+                    hz(pitch(song, idx, up)),
+                    0.26 * song.mix[2],
+                    0.0,
+                    &song.bass,
+                );
             }
         }
         if sec.arp {
@@ -933,13 +1229,26 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
             notes.push(ch + n);
             for k in 0..s / song.arp_rate {
                 let d = notes[song.arp_pat[k % song.arp_pat.len()] % notes.len()];
-                let pan = if k % 2 == 0 { -song.arp_pan } else { song.arp_pan };
-                voice(&mut m, at(bar, k * song.arp_rate), song.arp_rate as f64 * step * 1.5, hz(pitch(song, d + n, up)), 0.07 * song.mix[3], pan, &song.arp);
+                let pan = if k % 2 == 0 {
+                    -song.arp_pan
+                } else {
+                    song.arp_pan
+                };
+                voice(
+                    &mut m,
+                    at(bar, k * song.arp_rate),
+                    song.arp_rate as f64 * step * 1.5,
+                    hz(pitch(song, d + n, up)),
+                    0.07 * song.mix[3],
+                    pan,
+                    &song.arp,
+                );
             }
         }
         if sec.drums && !last_bar {
             let k = &song.kit;
-            let fill = in_sec == song.sec_len - 1 && si + 1 < n_sec && s >= 8 && fill_roll(song, bar);
+            let fill =
+                in_sec == song.sec_len - 1 && si + 1 < n_sec && s >= 8 && fill_roll(song, bar);
             let fill_from = s - 4;
             if in_sec == 0 && si > 0 {
                 noise_hit(&mut m, rng, t0, 1.4, 0.07, 0.92, 0.0, 0.0, 0.25); // prato de ataque
@@ -953,48 +1262,123 @@ pub fn render(song: &Song, bars: usize, rng: &mut Rng) -> Mix {
                 }
                 if in_fill {
                     let x = (st - fill_from) as f64 / 3.0;
-                    noise_hit(&mut m, rng, t, k.s_len, (0.1 + 0.08 * x) * v, k.s_hp, k.s_tone, k.s_tf, 0.0);
+                    noise_hit(
+                        &mut m,
+                        rng,
+                        t,
+                        k.s_len,
+                        (0.1 + 0.08 * x) * v,
+                        k.s_hp,
+                        k.s_tone,
+                        k.s_tf,
+                        0.0,
+                    );
                     continue;
                 }
                 if k.snare[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, k.s_len, 0.14 * k.snare[st] * v, k.s_hp, k.s_tone, k.s_tf, 0.0);
+                    noise_hit(
+                        &mut m,
+                        rng,
+                        t,
+                        k.s_len,
+                        0.14 * k.snare[st] * v,
+                        k.s_hp,
+                        k.s_tone,
+                        k.s_tf,
+                        0.0,
+                    );
                 }
                 if k.hat[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, k.h_len, 0.07 * k.hat[st] * v, k.h_hp, 0.0, 0.0, if st % 2 == 0 { 0.3 } else { -0.3 });
+                    noise_hit(
+                        &mut m,
+                        rng,
+                        t,
+                        k.h_len,
+                        0.07 * k.hat[st] * v,
+                        k.h_hp,
+                        0.0,
+                        0.0,
+                        if st % 2 == 0 { 0.3 } else { -0.3 },
+                    );
                 }
                 if k.perc[st] > 0.0 {
-                    noise_hit(&mut m, rng, t, 0.05, 0.1 * k.perc[st] * v, 0.5, 0.8, k.p_f, 0.4);
+                    noise_hit(
+                        &mut m,
+                        rng,
+                        t,
+                        0.05,
+                        0.1 * k.perc[st] * v,
+                        0.5,
+                        0.8,
+                        k.p_f,
+                        0.4,
+                    );
                 }
             }
         }
         if sec.lead {
             let phrase = &song.phrases[sec.phrase];
             let final_bar = last_bar;
-            for (ni, note) in phrase.iter().enumerate().filter(|(_, x)| x.start / s == in_sec) {
+            for (ni, note) in phrase
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| x.start / s == in_sec)
+            {
                 let mut idx = note.idx + if sec.lead_up { n } else { 0 };
                 let mut len = note.len;
-                if final_bar && ni + 1 == phrase.len() || (final_bar && note.start % s == 0 && note.len >= s / 2) {
+                if final_bar && ni + 1 == phrase.len()
+                    || (final_bar && note.start % s == 0 && note.len >= s / 2)
+                {
                     idx = (idx as f64 / n as f64).round() as i32 * n; // fecha na tônica
                     len = s;
                 }
                 let t = at(bar, note.start % s) + rng.r(0.0, 0.008);
-                voice(&mut lead_bus, t, len as f64 * step * 0.95, hz(pitch(song, idx, up)), 0.2 * song.mix[0] * rng.r(0.9, 1.0), song.lead_pan, &song.lead);
+                voice(
+                    &mut lead_bus,
+                    t,
+                    len as f64 * step * 0.95,
+                    hz(pitch(song, idx, up)),
+                    0.2 * song.mix[0] * rng.r(0.9, 1.0),
+                    song.lead_pan,
+                    &song.lead,
+                );
             }
         }
     }
     // acorde final de tônica
     let end = bars as f64 * bar_len;
+    let up_end = form.last().map(|x| x.up).unwrap_or(0);
     for k in [0, 2, 4] {
-        voice(&mut m, end, 2.5, hz(midi_of(song, k + n)), 0.07, 0.0, &song.pad);
+        voice(
+            &mut m,
+            end,
+            2.5,
+            hz(pitch(song, k + n, up_end)),
+            0.07,
+            0.0,
+            &song.pad,
+        );
     }
     if song.bass_on {
-        voice(&mut m, end, 2.5, hz(midi_of(song, -n)), 0.2, 0.0, &song.bass);
+        voice(
+            &mut m,
+            end,
+            2.5,
+            hz(pitch(song, -n, up_end)),
+            0.2,
+            0.0,
+            &song.bass,
+        );
     }
     // eco no canal da melodia
     if let Some((d, fb)) = song.echo {
         let ds = ((d as f64 * step) * SR as f64) as usize;
         for (ch, off) in [(0usize, 0usize), (1, ds / 7)] {
-            let b = if ch == 0 { &mut lead_bus.l } else { &mut lead_bus.r };
+            let b = if ch == 0 {
+                &mut lead_bus.l
+            } else {
+                &mut lead_bus.r
+            };
             let dd = ds + off;
             for i in dd..b.len() {
                 b[i] += b[i - dd] * fb as f32;
@@ -1019,18 +1403,27 @@ pub fn finish(m: &mut Mix, song: &Song) {
             }
         }
     }
-    let peak = m.l.iter().chain(m.r.iter()).fold(0.0f32, |a, &b| a.max(b.abs())).max(1e-6);
+    let peak =
+        m.l.iter()
+            .chain(m.r.iter())
+            .fold(0.0f32, |a, &b| a.max(b.abs()))
+            .max(1e-6);
     let g = 0.89 / peak;
     let n = m.l.len();
     let fade = SR * 3;
     for i in 0..n {
-        let f = if i + fade > n { (n - i) as f32 / fade as f32 } else { 1.0 };
-        let fi = if i < SR / 4 { i as f32 / (SR / 4) as f32 } else { 1.0 };
+        let f = if i + fade > n {
+            (n - i) as f32 / fade as f32
+        } else {
+            1.0
+        };
+        let fi = if i < SR / 4 {
+            i as f32 / (SR / 4) as f32
+        } else {
+            1.0
+        };
         let mut pop = 0.0f32;
         if song.vinyl > 0.0 {
-            if rng_noise(i) > 1.0 - 0.0004 * song.vinyl {
-                pop = ((rng_noise(i + 7) - 0.5) * 0.12 * song.vinyl) as f32;
-            }
             pop += ((rng_noise(i + 13) - 0.5) * 0.004 * song.vinyl) as f32;
         }
         m.l[i] = m.l[i] * g * f * fi + pop * f;
@@ -1047,7 +1440,10 @@ pub fn make(word: &str, bars: usize) -> (Mix, String) {
     let bars = song.fit_bars(bars);
     let mut m = render(&song, bars, &mut rng);
     finish(&mut m, &song);
-    let notes: Vec<String> = song.phrases[0].iter().map(|n| format!("[{},{},{}]", n.start, n.len, midi_of(&song, n.idx) as i32)).collect();
+    let notes: Vec<String> = song.phrases[0]
+        .iter()
+        .map(|n| format!("[{},{},{}]", n.start, n.len, midi_of(&song, n.idx) as i32))
+        .collect();
     let json = format!(
         "{{\"seed\":\"{:016x}\",\"tom\":\"{}\",\"modo\":\"{}\",\"bpm\":{},\"compassos\":{},\"compasso\":\"{} passos ({})\",\"graus\":[{}],\"melodia\":\"{}\",\"acordes\":\"{}\",\"arpejo\":\"{}\",\"passos\":{},\"porcompasso\":{},\"frase\":[{}]}}",
         seed_from_word(word),
@@ -1057,10 +1453,24 @@ pub fn make(word: &str, bars: usize) -> (Mix, String) {
         bars,
         song.steps,
         groups_desc(&song),
-        song.prog.iter().map(|d| (d + 1).to_string()).collect::<Vec<_>>().join(","),
+        song.prog
+            .iter()
+            .map(|d| (d + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(","),
         song.lead.describe(),
-        if song.pad_on { song.pad.describe() } else if song.comp_on { song.comp.describe() } else { "sem acordes sustentados".into() },
-        if song.arp_on { song.arp.describe() } else { "sem arpejo".into() },
+        if song.pad_on {
+            song.pad.describe()
+        } else if song.comp_on {
+            song.comp.describe()
+        } else {
+            "sem acordes sustentados".into()
+        },
+        if song.arp_on {
+            song.arp.describe()
+        } else {
+            "sem arpejo".into()
+        },
         song.sec_len * song.steps,
         song.steps,
         notes.join(",")
@@ -1077,7 +1487,11 @@ mod wasm {
         pcm: Vec<f32>,
         info: String,
     }
-    static STATE: Mutex<State> = Mutex::new(State { input: Vec::new(), pcm: Vec::new(), info: String::new() });
+    static STATE: Mutex<State> = Mutex::new(State {
+        input: Vec::new(),
+        pcm: Vec::new(),
+        info: String::new(),
+    });
 
     /// Reserva `n` bytes para o JS escrever a palavra (UTF-8).
     #[unsafe(no_mangle)]
